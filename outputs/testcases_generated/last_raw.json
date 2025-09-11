@@ -1,0 +1,51 @@
+ [
+  {
+    "id": "TC-001",
+    "title": "Valid credentials - successful login",
+    "steps": ["Enter valid email", "Enter valid password", "Click on 'Login' button"],
+    "expected": "Redirected to dashboard",
+    "priority": "High"
+  },
+  {
+    "id": "TC-002",
+    "title": "Invalid credentials - incorrect password (1/3)",
+    "steps": ["Enter valid email", "Enter invalid password", "Click on 'Login' button"],
+    "expected": "Error message displayed",
+    "priority": "High"
+  },
+  {
+    "id": "TC-003",
+    "title": "Invalid credentials - incorrect password (2/3)",
+    "steps": ["Enter valid email", "Enter invalid password", "Click on 'Login' button"],
+    "expected": "Error message displayed",
+    "priority": "High"
+  },
+  {
+    "id": "TC-004",
+    "title": "Invalid credentials - incorrect password (3/3)",
+    "steps": ["Enter valid email", "Enter invalid password", "Click on 'Login' button"],
+    "expected": "Account locked for 10 minutes and error message displayed",
+    "priority": "High"
+  },
+  {
+    "id": "TC-005",
+    "title": "Forgot Password - password reset link sent",
+    "steps": ["Click on 'Forgot Password' link", "Enter valid email"],
+    "expected": "Password reset link sent to email",
+    "priority": "Medium"
+  },
+  {
+    "id": "TC-006",
+    "title": "Invalid email - error message displayed",
+    "steps": ["Click on 'Forgot Password' link", "Enter invalid email"],
+    "expected": "Error message displayed",
+    "priority": "Medium"
+  },
+  {
+    "id": "TC-007",
+    "title": "Invalid credentials - incorrect email",
+    "steps": ["Enter invalid email", "Enter valid password", "Click on 'Login' button"],
+    "expected": "Error message displayed",
+    "priority": "Low"
+  }
+]

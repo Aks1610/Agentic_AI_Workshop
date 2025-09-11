@@ -1,0 +1,8 @@
+Test_ID,Title,Steps,Expected,Priority
+TC-001,Valid credentials - successful login,Enter valid email | Enter valid password | Click on 'Login' button,Redirected to dashboard,High
+TC-002,Invalid credentials - incorrect password (1/3),Enter valid email | Enter invalid password | Click on 'Login' button,Error message displayed,High
+TC-003,Invalid credentials - incorrect password (2/3),Enter valid email | Enter invalid password | Click on 'Login' button,Error message displayed,High
+TC-004,Invalid credentials - incorrect password (3/3),Enter valid email | Enter invalid password | Click on 'Login' button,Account locked for 10 minutes and error message displayed,High
+TC-005,Forgot Password - password reset link sent,Click on 'Forgot Password' link | Enter valid email,Password reset link sent to email,Medium
+TC-006,Invalid email - error message displayed,Click on 'Forgot Password' link | Enter invalid email,Error message displayed,Medium
+TC-007,Invalid credentials - incorrect email,Enter invalid email | Enter valid password | Click on 'Login' button,Error message displayed,Low
