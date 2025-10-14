@@ -3,8 +3,23 @@ import os
 from typing import List, Dict
 import httpx
 from dotenv import load_dotenv
+from langchain_openai import ChatOpenAI
+from langchain_ollama import ChatOllama
+from langchain.schema import HumanMessage, SystemMessage, AIMessage
+import logging
 
 load_dotenv(override=True)
+
+# Configure logging
+# Visibility / logging flags (class-friendly defaults)
+LLM_LOG = os.getenv("LLM_LOG", "1").strip().lower() in ("1", "true", "yes")
+LLM_DEBUG = os.getenv("LLM_DEBUG", "0").strip().lower() in ("1", "true", "yes")
+
+# module logger (agents should configure logging.basicConfig in their entrypoints)
+logger = logging.getLogger(__name__)
+
+
+#load_dotenv(override=True)
 
 PROVIDER = (os.getenv("PROVIDER") or "ollama").strip().lower()
 MODEL = (os.getenv("MODEL") or "mistral:latest").strip()
@@ -12,43 +27,90 @@ OLLAMA_HOST = (os.getenv("OLLAMA_HOST") or "http://localhost:11434").strip()
 OPENAI_API_KEY = (os.getenv("OPENAI_API_KEY") or "").strip()
 TIMEOUT_S = int(os.getenv("TIMEOUT_S") or "60")
 LOG_LEVEL = (os.getenv("LOG_LEVEL") or "INFO").strip()
-OUTPUT_DIR = os.getenv("OUTPUT_DIR")
+OUTPUT_DIR = os.getenv("OUTPUT_DIR") 
+LLM_TEMPERTATURE = None
 
 Message = Dict[str, str]
 
-def chat(messages: List[Message], timeout: int = TIMEOUT_S) -> str:
-    if not isinstance(messages, list) or not messages:
-        raise ValueError (
-            "message must be a non-empty list of {'role', 'content'} dicts"
-        )
+def _to_lc_messages(messages: List[Message]):
+    """Convert list of dict messages to LangChain message objects."""
+    lc_msgs = []
+    for m in messages:
+        role = (m.get("role") or "").lower()
+        content = m.get("content") or ""
+        if role == "system":
+            lc_msgs.append(SystemMessage(content=content))
+        elif role == "assistant":
+            lc_msgs.append(AIMessage(content=content))
+        else:
+            lc_msgs.append(HumanMessage(content=content))
+    return lc_msgs
+
+
+def _make_llm():
+    """Create a LangChain LLM instance based on the provider."""
     if PROVIDER == "ollama":
-        url = f"{OLLAMA_HOST.rstrip('/')}/api/chat"
-        payload = {"model": MODEL, "messages": messages, "stream": False}
-        with httpx.Client(timeout=timeout) as client:
-            r = client.post(url, json=payload)
-            r.raise_for_status()
-            data = r.json()
-            msg = (data.get("message") or {}).get("content")
-            if not msg:
-                raise RuntimeError(
-                    "Ollama returned empty content. Check the Model and Host"
-                )
-            return msg
+        os.environ["OLLAMA_HOST"] = OLLAMA_HOST
+        return ChatOllama(model=MODEL)
     elif PROVIDER == "openai":
         if not OPENAI_API_KEY:
-            raise RuntimeError("OPENAI_API_KEY is not set")
-        url = "https://api.openai.com/v1/chat/completions"
-        headers = {"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"}
-        payload = {"model": MODEL, "messages": messages, "temperature": 0}
-        with httpx.Client(timeout=timeout) as client:
-            r = client.post(url, headers=headers, json=payload)
-            r.raise_for_status()
-            data = r.json()
-            choices = (data.get("choices") or [{}])[0].get("message", {}).get("content")
-            if not choices:
-                raise RuntimeError(
-                    "OpenAI returned empty content. Check the Model and API Key"
-                )
-            return choices
+            raise RuntimeError("OPENAI_API_KEY is not set but PROVIDER == openai")
+        return ChatOpenAI(model=MODEL, temperature=LLM_TEMPERTATURE or 0)
     else:
         raise NotImplementedError("Unsupported PROVIDER. Use 'ollama' or 'openai'.")
+
+def chat(messages: List[Message], timeout_s: int = TIMEOUT_S) -> str:
+    """Send messages to the LLM and return the response."""
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("messages must be a non-empty list of dicts.")
+    
+    # ---- progress: start
+    if LLM_LOG:
+        n_sys = sum(1 for m in messages if (m.get("role") or "").lower() == "system")
+        n_usr = sum(1 for m in messages if (m.get("role") or "").lower() in ("user", "human"))
+        n_ast = sum(1 for m in messages if (m.get("role") or "").lower() in ("assistant", "ai"))
+        msg_count = len(messages)
+
+        size_info = ""
+        if LLM_DEBUG:
+            lengths = [len(m.get("content") or "") for m in messages]
+            size_info = f" | chars={sum(lengths)} total, per_msg={lengths}"
+
+        logger.info(
+            "[LLM] ▶ start provider=%s model=%s msgs=%d (sys=%d, user=%d, asst=%d)%s",
+            PROVIDER,
+            MODEL,
+            msg_count,
+            n_sys,
+            n_usr,
+            n_ast,
+            size_info,
+        )
+
+    # ---- call model
+    import time
+    t0 = time.perf_counter()
+    llm = _make_llm()
+    lc_msgs = _to_lc_messages(messages)
+
+    try:
+        resp = llm.invoke(lc_msgs)
+        out = getattr(resp, "content", "") or ""
+        dt = time.perf_counter() - t0
+        if LLM_LOG:
+            logger.info("[LLM] ✔ done in %.2fs", dt)
+        if LLM_DEBUG:
+            logger.debug("[LLM] response length=%d", len(out))
+        return out
+    except Exception as e:
+        dt = time.perf_counter() - t0
+        # log exception with stacktrace
+        logger.exception("[LLM] ✖ error after %.2fs: %s", dt, type(e).__name__)
+        raise
+
+    """llm = _make_llm()
+    lc_msgs = _to_lc_messages(messages)
+
+    resp = llm.invoke(lc_msgs)
+    return getattr(resp, "content", "") or ""
+    """

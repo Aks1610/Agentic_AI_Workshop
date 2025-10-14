@@ -9,6 +9,8 @@ import argparse
 from src.core import chat
 from src.core.utils import write_json
 
+from langchain.prompts import PromptTemplate
+
 # ---------- Parsing & Grouping ----------
 
 def load_logs(paths: Iterable[Path]) -> Iterable[str]:
@@ -68,36 +70,36 @@ def group_events(lines: Iterable[str]) -> list[dict]:
 # ---------- LLM I/O ----------
 
 def build_llm_messages(groups: list, total_events: int, top_n: int = 3) -> list:
-    """Construct system+user messages for the LLM."""
-    payload = groups[:top_n]  # we’ll pass top_n computed in main (can be 'all')
+    """Construct system+user messages to send to the LLM (from prompt files)."""
 
-    # small hinting: surface exception-like tokens from examples
+    # include top_n groups and add extracted exception tokens per group to help LLM
+    payload = groups[:top_n]
     for g in payload:
         exs = []
         for ex_line in g.get("examples", []):
-            for f in re.findall(r"([A-Za-z_]+(?:Error|Exception))", ex_line):
+            found = re.findall(r"([A-Za-z_]+(?:Error|Exception))", ex_line)
+            for f in found:
                 if f not in exs:
                     exs.append(f)
         if exs:
             g["exceptions"] = exs
 
-    system = (
-        "You are a concise QA log analysis assistant.\n"
-        "Return JSON ONLY (no prose, no fences) with exactly two top-level keys: `groups` and `summary`.\n"
-        "Return a group for EVERY input `signature` and do NOT invent, drop, or rename groups. Echo each `signature` exactly and keep the same order.\n"
-        "Each group must include: `signature`, `count`, `levels`, `examples`, `probable_root_cause`, `recommendation`.\n"
-        "`summary` must include: `total_events` (int), `error_rate` (0-1 float), `top_signatures` (array), and `short_summary` (<=3 sentences).\n"
-        "Keep `probable_root_cause` and `recommendation` concise (<=200 chars). Do not add extra top-level keys."
-    )
+    # Read prompts from files
+    ROOT = Path(__file__).resolve().parents[2]
+    PROMPTS_DIR = ROOT / "src" / "core" / "prompts"
+    system_text = (PROMPTS_DIR / "log_system.txt").read_text(encoding="utf-8")
+    user_template_str = (PROMPTS_DIR / "log_user.txt").read_text(encoding="utf-8")
+    user_template = PromptTemplate.from_template(user_template_str)
 
-    user = "INPUT payload (pre-aggregated groups and totals):\n" + json.dumps(
-        {"groups": payload, "total_events": total_events}, indent=2
-    )
+    user_payload = json.dumps({"groups": payload, "total_events": total_events}, indent=2)
+
+    system = system_text
+    user = user_template.format(payload_json=user_payload)
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 def call_llm(messages: list, timeout: int) -> str:
     """Thin wrapper over core chat client (returns raw string)."""
-    return chat(messages, timeout=timeout)
+    return chat(messages, timeout_s=timeout)
 
 def parse_llm_output(raw: str) -> dict:
     """Parse LLM JSON or save raw to outputs/log_analyzer/last_raw.json and raise."""
